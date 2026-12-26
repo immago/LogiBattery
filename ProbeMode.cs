@@ -45,7 +45,8 @@ internal static class ProbeMode
                 if (read != null)
                 {
                     percent = read.Value.percent;
-                    Log($"Заряд: {percent}% ({(read.Value.kind == BatteryKind.Voltage ? "по напряжению" : "проценты")})");
+                    Log($"Заряд: {percent}% ({(read.Value.kind == BatteryKind.Voltage ? "по напряжению" : "проценты")}" +
+                        (read.Value.charging ? ", на зарядке" : "") + ")");
                 }
                 else
                 {

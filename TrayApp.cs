@@ -123,7 +123,7 @@ internal sealed class TrayApp : ApplicationContext
 
         if (_location == null)
         {
-            SetUiState(connected: false, percent: null);
+            SetUiState(connected: false, percent: null, charging: false);
             return;
         }
 
@@ -134,7 +134,7 @@ internal sealed class TrayApp : ApplicationContext
             {
                 Log($"Не удалось открыть {_location.InterfacePath}");
                 _failCount++;
-                SetUiState(connected: false, percent: _lastPercent);
+                SetUiState(connected: false, percent: _lastPercent, charging: false);
                 return;
             }
         }
@@ -149,14 +149,25 @@ internal sealed class TrayApp : ApplicationContext
                 CloseDevice();
                 _location = null;
             }
-            SetUiState(connected: _failCount < 3, percent: _lastPercent);
+            SetUiState(connected: _failCount < 3, percent: _lastPercent, charging: false);
             return;
         }
 
         _failCount = 0;
-        _lastPercent = result.Value.percent;
-        SetUiState(connected: true, percent: _lastPercent);
-        CheckLowBattery(_lastPercent.Value);
+
+        // Во время зарядки напряжение из 0x1001 — это напряжение зарядки (~4.2 В),
+        // а не батареи, поэтому вычисленный по нему процент недостоверен (всегда 100%).
+        // Ловим флаг зарядки и показываем последний точный уровень, прочитанный вне зарядки.
+        bool charging = result.Value.charging && result.Value.kind == BatteryKind.Voltage;
+        int? display = charging ? _config.LastKnownPercent : result.Value.percent;
+        if (!charging && _config.LastKnownPercent != result.Value.percent)
+        {
+            _config.LastKnownPercent = result.Value.percent;
+            _config.Save();
+        }
+        _lastPercent = display ?? _lastPercent;
+        SetUiState(connected: true, percent: display, charging: charging);
+        if (!charging) CheckLowBattery(result.Value.percent);
     }
 
     private void EnsureLocation()
@@ -209,25 +220,27 @@ internal sealed class TrayApp : ApplicationContext
 
     // ---------------- UI ----------------
 
-    private void SetUiState(bool connected, int? percent)
+    private void SetUiState(bool connected, int? percent, bool charging)
     {
         void Apply()
         {
             try
             {
                 var old = _tray.Icon;
-                _tray.Icon = BatteryIcon.Render(percent, connected, charging: false);
+                _tray.Icon = BatteryIcon.Render(percent, connected, charging);
                 old?.Dispose();
 
                 string tip;
                 if (!connected) tip = $"{_deviceName} — нет связи";
+                else if (charging) tip = $"{_deviceName}: на зарядке" + (percent != null ? $" (последний точный уровень {percent}%)" : "");
                 else if (percent == null) tip = $"{_deviceName} — заряд неизвестен";
                 else tip = $"{_deviceName}: {percent}%";
                 _tray.Text = tip;
 
-                _levelItem.Text = connected && percent != null
-                    ? $"Заряд: {percent}%"
-                    : connected ? "Заряд: …" : "Устройство не найдено";
+                _levelItem.Text = !connected ? "Устройство не найдено"
+                    : charging ? (percent != null ? $"Заряд: {percent}% (на зарядке)" : "Заряд неизвестен (на зарядке)")
+                    : percent != null ? $"Заряд: {percent}%"
+                    : "Заряд: …";
             }
             catch { /* приложение закрывается */ }
         }

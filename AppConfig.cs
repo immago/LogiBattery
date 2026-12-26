@@ -49,6 +49,10 @@ internal sealed class AppConfig
     public int PollIntervalSeconds { get; set; } = 60;
     public CachedDevice? Device { get; set; }
 
+    /// <summary>Последний точный уровень заряда, прочитанный вне зарядки
+    /// (во время зарядки напряжение батареи недостоверно — см. README).</summary>
+    public int? LastKnownPercent { get; set; }
+
     [JsonIgnore]
     public static string Dir =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LogiBattery");

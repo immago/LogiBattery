@@ -370,8 +370,9 @@ internal static class Hidpp
 
     private static byte FuncForFeature(ushort fid) => fid == 0x1004 ? (byte)0x01 : (byte)0x00;
 
-    /// <summary>Одиночное чтение батареи. Возвращает (сырое значение, тип): проценты 0–100 или милливольты.</summary>
-    private static (int raw, BatteryKind kind)? ReadOnce(IntPtr h, DeviceLocation loc, Action<string>? log)
+    /// <summary>Одиночное чтение батареи. Возвращает (сырое значение, тип, флаг зарядки):
+    /// проценты 0–100 или милливольты. Флаг зарядки снимается с бита 7 байта 6 у 0x1001.</summary>
+    private static (int raw, BatteryKind kind, bool charging)? ReadOnce(IntPtr h, DeviceLocation loc, Action<string>? log)
     {
         var caps = new Caps(0, loc.OutReportLen, loc.InReportLen);
         byte[]? r = Exchange(h, caps,
@@ -388,23 +389,24 @@ internal static class Hidpp
                 byte level = r[5];
                 soc = level switch { 8 => 100, 4 => 50, 2 => 15, _ => 5 };
             }
-            return (Clamp(soc, 0, 100), BatteryKind.Percent);
+            return (Clamp(soc, 0, 100), BatteryKind.Percent, false);
         }
         if (IsVoltageFeature((ushort)loc.FeatureId))
         {
             int mv = (r[4] << 8) | r[5];
             if (mv < 3000 || mv > 4400) return null; // устройство спит/не в сети
-            return (mv, BatteryKind.Voltage);
+            bool charging = (r[6] & 0x80) != 0;
+            return (mv, BatteryKind.Voltage, charging);
         }
         if (loc.FeatureId == 0x1000)
         {
-            return (Clamp(r[4], 0, 100), BatteryKind.Percent);
+            return (Clamp(r[4], 0, 100), BatteryKind.Percent, false);
         }
         return null;
     }
 
     /// <summary>Полное чтение с двойной проверкой (два подряд совпадающих значения).</summary>
-    public static (int percent, BatteryKind kind)? ReadVerified(IntPtr h, DeviceLocation loc, Action<string>? log = null)
+    public static (int percent, BatteryKind kind, bool charging)? ReadVerified(IntPtr h, DeviceLocation loc, Action<string>? log = null)
     {
         var a = ReadOnce(h, loc, log);
         if (a == null) return null;
@@ -415,27 +417,38 @@ internal static class Hidpp
         if (a.Value.kind == BatteryKind.Percent)
         {
             if (Math.Abs(a.Value.raw - b.Value.raw) > 3) return null;
-            return (a.Value.raw, BatteryKind.Percent);
+            return (a.Value.raw, BatteryKind.Percent, a.Value.charging);
         }
         else
         {
             if (Math.Abs(a.Value.raw - b.Value.raw) > 100) return null;
-            return (VoltageToPercent(a.Value.raw), BatteryKind.Voltage);
+            return (VoltageToPercent(a.Value.raw), BatteryKind.Voltage, a.Value.charging);
         }
     }
 
+    /// <summary>
+    /// Кривая «напряжение → проценты», откалиброванная по опорным показаниям устройства
+    /// (сверка с Logitech G HUB): 4017 мВ ↔ 66 %. Кусями-линейная, монотонная.
+    /// </summary>
     public static int VoltageToPercent(int mv)
     {
-        if (mv >= 4150) return 100;
-        if (mv >= 4050) return 90 + (mv - 4050) * 10 / 100;
-        if (mv >= 3950) return 80 + (mv - 3950) * 10 / 100;
-        if (mv >= 3850) return 70 + (mv - 3850) * 10 / 100;
-        if (mv >= 3750) return 55 + (mv - 3750) * 15 / 100;
-        if (mv >= 3650) return 40 + (mv - 3650) * 15 / 100;
-        if (mv >= 3550) return 25 + (mv - 3550) * 15 / 100;
-        if (mv >= 3450) return 12 + (mv - 3450) * 13 / 100;
-        if (mv >= 3350) return 5 + (mv - 3350) * 7 / 100;
-        return mv >= 3300 ? 3 : 0;
+        static int Lerp(int mv, int m0, int p0, int m1, int p1) =>
+            p0 + (mv - m0) * (p1 - p0) / (m1 - m0);
+        if (mv >= 4250) return 100;
+        if (mv >= 4200) return Lerp(mv, 4200, 96, 4250, 100);
+        if (mv >= 4150) return Lerp(mv, 4150, 88, 4200, 96);
+        if (mv >= 4100) return Lerp(mv, 4100, 78, 4150, 88);
+        if (mv >= 4050) return Lerp(mv, 4050, 72, 4100, 78);
+        if (mv >= 4000) return Lerp(mv, 4000, 64, 4050, 72);  // 4017 → ~66
+        if (mv >= 3950) return Lerp(mv, 3950, 57, 4000, 64);
+        if (mv >= 3900) return Lerp(mv, 3900, 50, 3950, 57);
+        if (mv >= 3850) return Lerp(mv, 3850, 43, 3900, 50);
+        if (mv >= 3800) return Lerp(mv, 3800, 36, 3850, 43);
+        if (mv >= 3700) return Lerp(mv, 3700, 26, 3800, 36);
+        if (mv >= 3600) return Lerp(mv, 3600, 17, 3700, 26);
+        if (mv >= 3500) return Lerp(mv, 3500, 9, 3600, 17);
+        if (mv >= 3400) return Lerp(mv, 3400, 3, 3500, 9);
+        return mv >= 3300 ? 1 : 0;
     }
 
     private static int Clamp(int v, int min, int max) => Math.Max(min, Math.Min(max, v));
