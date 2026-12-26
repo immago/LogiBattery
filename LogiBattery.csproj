@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>LogiBattery</AssemblyName>
+    <RootNamespace>LogiBattery</RootNamespace>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <Version>1.0.0</Version>
+    <Authors>Theim</Authors>
+    <Description>Монитор заряда мыши Logitech G703 в системном трее</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Вспомогательные скрипты/тесты не участвуют в сборке основного проекта -->
+    <Compile Remove="tools\**" />
+    <None Remove="tools\**" />
+  </ItemGroup>
+
+</Project>
