@@ -18,11 +18,12 @@ internal static class Program
 
         bool debug = args.Contains("--debug", StringComparer.OrdinalIgnoreCase);
         ApplicationConfiguration.Initialize();
+        Loc.Lang = AppConfig.Load().Language;
 
         using Mutex mutex = new(true, @"Local\LogiBattery_SingleInstance", out bool createdNew);
         if (!createdNew)
         {
-            MessageBox.Show("LogiBattery уже запущен (значок в трее).", "LogiBattery",
+            MessageBox.Show(Loc.AlreadyRunning, "LogiBattery",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }

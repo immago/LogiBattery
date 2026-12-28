@@ -12,6 +12,7 @@
     <Version>1.0.0</Version>
     <Authors>Theim</Authors>
     <Description>Монитор заряда мыши Logitech G703 в системном трее</Description>
+    <ApplicationIcon>assets\LogiBattery.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>

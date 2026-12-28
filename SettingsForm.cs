@@ -3,26 +3,33 @@ using System.Drawing;
 namespace LogiBattery;
 
 /// <summary>
-/// Окно настроек: автозапуск при старте системы и порог уведомления о низком заряде.
-/// Все координаты заданы в «дизайнерских» пикселях при 96 DPI и умножаются на коэффициент
-/// масштабирования экрана, поэтому окно корректно выглядит и при 100%, и при 200%.
+/// Окно настроек: автозапуск при старте системы, порог уведомления о низком заряде,
+/// интервал опроса и язык интерфейса. Все координаты заданы в «дизайнерских»
+/// пикселях при 96 DPI и умножаются на коэффициент масштабирования экрана.
 /// </summary>
 internal sealed class SettingsForm : Form
 {
     private readonly AppConfig _config;
+    private readonly Func<int?> _readVoltage;
     private readonly float _s; // коэффициент масштабирования DPI
 
     private CheckBox _autoStartCheck = null!;
     private CheckBox _notifyCheck = null!;
     private NumericUpDown _threshold = null!;
     private NumericUpDown _interval = null!;
+    private ComboBox _langCombo = null!;
     private Button _testButton = null!;
 
+    /// <summary>Срабатывает после сохранения смены языка интерфейса.</summary>
+    public event Action? LanguageChanged;
+
+    /// <summary>Пользователь нажал «Проверить уведомление».</summary>
     public event Action? TestNotificationRequested;
 
-    public SettingsForm(AppConfig config)
+    public SettingsForm(AppConfig config, Func<int?> readVoltage)
     {
         _config = config;
+        _readVoltage = readVoltage;
         _s = GetScale();
         BuildUi();
         LoadValues();
@@ -49,7 +56,8 @@ internal sealed class SettingsForm : Form
         // Не включаем автоматическое масштабирование WinForms — масштабируем вручную.
         AutoScaleMode = AutoScaleMode.None;
 
-        Text = "LogiBattery — настройки";
+        Text = Loc.SettingsTitle;
+        Icon = BatteryIcon.Render(100, true, true); // зелёная батарейка с молнией
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -59,13 +67,13 @@ internal sealed class SettingsForm : Form
 
         var grpStartup = new GroupBox
         {
-            Text = "Автозапуск",
+            Text = Loc.GroupStartup,
             Location = P(12, 8),
             Size = SZ(316, 56),
         };
         _autoStartCheck = new CheckBox
         {
-            Text = "Запускать при старте системы",
+            Text = Loc.AutoStartCheck,
             Location = P(12, 22),
             AutoSize = true,
         };
@@ -73,13 +81,13 @@ internal sealed class SettingsForm : Form
 
         var grpNotify = new GroupBox
         {
-            Text = "Уведомление о низком заряде",
+            Text = Loc.GroupNotify,
             Location = P(12, 70),
             Size = SZ(316, 84),
         };
-        var notifyCheck = _notifyCheck = new CheckBox
+        _notifyCheck = new CheckBox
         {
-            Text = "Предупреждать, когда заряд ниже:",
+            Text = Loc.NotifyCheck,
             Location = P(12, 22),
             AutoSize = true,
         };
@@ -99,17 +107,17 @@ internal sealed class SettingsForm : Form
         };
         _testButton = new Button
         {
-            Text = "Проверить уведомление",
+            Text = Loc.TestButton,
             Location = P(12, 50),
             Size = SZ(170, 26),
             UseVisualStyleBackColor = true,
         };
         _testButton.Click += (_, _) => TestNotificationRequested?.Invoke();
-        grpNotify.Controls.AddRange(new Control[] { notifyCheck, _threshold, lblPercent, _testButton });
+        grpNotify.Controls.AddRange(new Control[] { _notifyCheck, _threshold, lblPercent, _testButton });
 
         var lblInterval = new Label
         {
-            Text = "Интервал опроса, сек:",
+            Text = Loc.IntervalLabel,
             Location = P(14, 162),
             AutoSize = true,
         };
@@ -122,16 +130,43 @@ internal sealed class SettingsForm : Form
             TextAlign = HorizontalAlignment.Center,
         };
 
+        var lblLanguage = new Label
+        {
+            Text = Loc.LanguageLabel,
+            Location = P(216, 162),
+            AutoSize = true,
+        };
+        _langCombo = new ComboBox
+        {
+            Location = P(262, 159),
+            Size = SZ(66, 24),
+            DropDownStyle = ComboBoxStyle.DropDownList,
+        };
+        _langCombo.Items.AddRange(new object[] { "Русский", "English" });
+
+        var calibButton = new Button
+        {
+            Text = Loc.CalibButton,
+            Location = P(12, 186),
+            Size = SZ(120, 26),
+            UseVisualStyleBackColor = true,
+        };
+        calibButton.Click += (_, _) =>
+        {
+            using var calib = new CalibrationForm(_config, _readVoltage);
+            calib.ShowDialog(this);
+        };
+
         var okButton = new Button
         {
-            Text = "Сохранить",
+            Text = Loc.SaveButton,
             Location = P(150, 188),
             Size = SZ(84, 26),
             DialogResult = DialogResult.OK,
         };
         var cancelButton = new Button
         {
-            Text = "Отмена",
+            Text = Loc.CancelButton,
             Location = P(240, 188),
             Size = SZ(84, 26),
             DialogResult = DialogResult.Cancel,
@@ -141,7 +176,11 @@ internal sealed class SettingsForm : Form
         AcceptButton = okButton;
         CancelButton = cancelButton;
 
-        Controls.AddRange(new Control[] { grpStartup, grpNotify, lblInterval, _interval, okButton, cancelButton });
+        Controls.AddRange(new Control[]
+        {
+            grpStartup, grpNotify, lblInterval, _interval, lblLanguage, _langCombo,
+            calibButton, okButton, cancelButton,
+        });
     }
 
     private void LoadValues()
@@ -150,6 +189,7 @@ internal sealed class SettingsForm : Form
         _notifyCheck.Checked = _config.NotifyLowBattery;
         _threshold.Value = Math.Clamp(_config.ThresholdPercent, 1, 99);
         _interval.Value = Math.Clamp(_config.PollIntervalSeconds, 5, 3600);
+        _langCombo.SelectedIndex = _config.Language == "en" ? 1 : 0;
         _threshold.Enabled = _notifyCheck.Checked;
         _notifyCheck.CheckedChanged += (_, _) => _threshold.Enabled = _notifyCheck.Checked;
     }
@@ -159,7 +199,16 @@ internal sealed class SettingsForm : Form
         _config.NotifyLowBattery = _notifyCheck.Checked;
         _config.ThresholdPercent = (int)_threshold.Value;
         _config.PollIntervalSeconds = (int)_interval.Value;
+        string lang = _langCombo.SelectedIndex == 1 ? "en" : "ru";
+        bool langChanged = lang != _config.Language;
+        _config.Language = lang;
         _config.Save();
         AppConfig.SetAutoStart(_autoStartCheck.Checked);
+
+        if (langChanged)
+        {
+            Loc.Lang = lang;
+            LanguageChanged?.Invoke();
+        }
     }
 }

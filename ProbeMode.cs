@@ -10,6 +10,7 @@ internal static class ProbeMode
 {
     public static void Run()
     {
+        Loc.Lang = AppConfig.Load().Language;
         var lines = new StringBuilder();
         void Log(string s)
         {
@@ -74,13 +75,10 @@ internal static class ProbeMode
 
         // 4. Итог
         string summary = found == null
-            ? "Устройство не найдено.\n\nПопробуйте:\n" +
-              "— разбудить мышь (подвигать/кликнуть) и запустить диагностику снова;\n" +
-              "— убедиться, что приёмник Lightspeed вставлен;\n" +
-              "— прислать файл probe.log для разбора."
+            ? Loc.ProbeNotFound
             : percent == null
-                ? $"Комбинация найдена, но заряд не прочитался.\nЛог: {logPath}"
-                : $"Найдено устройство: {found.DeviceName ?? "Logitech"}\nЗаряд: {percent}%\n\nЛог: {logPath}";
+                ? Loc.ProbeComboNoRead(logPath)
+                : Loc.ProbeFound(found.DeviceName ?? "Logitech", percent.Value, logPath);
 
         MessageBox.Show(summary, "LogiBattery — диагностика", MessageBoxButtons.OK,
             found != null && percent != null ? MessageBoxIcon.Information : MessageBoxIcon.Warning);

@@ -11,6 +11,9 @@ internal sealed class TrayApp : ApplicationContext
     private readonly NotifyIcon _tray;
     private readonly ContextMenuStrip _menu;
     private readonly ToolStripMenuItem _levelItem;
+    private ToolStripMenuItem _refreshItem = null!;
+    private ToolStripMenuItem _settingsItem = null!;
+    private ToolStripMenuItem _exitItem = null!;
     private readonly AppConfig _config;
     private readonly bool _debug;
     private readonly object _ioLock = new();
@@ -24,29 +27,35 @@ internal sealed class TrayApp : ApplicationContext
     private CancellationTokenSource? _cts;
     private string _deviceName = "Logitech G703";
 
+    // Последнее состояние UI — нужно, чтобы перерисовать подсказки/меню при смене языка.
+    private bool _uiConnected;
+    private bool _uiCharging;
+    private int? _uiPercent;
+
     public TrayApp(bool debug)
     {
         _debug = debug;
         _config = AppConfig.Load();
+        Loc.Lang = _config.Language;
         _marshal = new MarshalingWindow();
 
-        _levelItem = new ToolStripMenuItem("Заряд: …") { Enabled = false };
-        var refreshItem = new ToolStripMenuItem("Обновить");
-        refreshItem.Click += OnRefreshClick;
-        var settingsItem = new ToolStripMenuItem("Настройки…");
-        settingsItem.Click += (_, _) => OpenSettings();
-        var exitItem = new ToolStripMenuItem("Выход");
-        exitItem.Click += (_, _) => ExitThread();
+        _levelItem = new ToolStripMenuItem(Loc.ChargeDots) { Enabled = false };
+        _refreshItem = new ToolStripMenuItem(Loc.MenuRefresh);
+        _refreshItem.Click += OnRefreshClick;
+        _settingsItem = new ToolStripMenuItem(Loc.MenuSettings);
+        _settingsItem.Click += (_, _) => OpenSettings();
+        _exitItem = new ToolStripMenuItem(Loc.MenuExit);
+        _exitItem.Click += (_, _) => ExitThread();
 
         _menu = new ContextMenuStrip();
         _menu.Items.AddRange(new ToolStripItem[]
         {
             _levelItem,
             new ToolStripSeparator(),
-            refreshItem,
-            settingsItem,
+            _refreshItem,
+            _settingsItem,
             new ToolStripSeparator(),
-            exitItem,
+            _exitItem,
         });
 
         _tray = new NotifyIcon
@@ -139,7 +148,7 @@ internal sealed class TrayApp : ApplicationContext
             }
         }
 
-        var result = Hidpp.ReadVerified(_deviceHandle, _location);
+        var result = Hidpp.ReadVerified(_deviceHandle, _location, calib: _config.CalibPoints);
         if (result == null)
         {
             _failCount++;
@@ -170,6 +179,21 @@ internal sealed class TrayApp : ApplicationContext
         if (!charging) CheckLowBattery(result.Value.percent);
     }
 
+    /// <summary>Текущее напряжение батареи в милливольтах для окна калибровки.
+    /// Блокирующий вызов; null — если устройство не найдено или фича не напряжения.</summary>
+    public int? ReadVoltageNow()
+    {
+        lock (_ioLock)
+        {
+            if (_location == null) EnsureLocation();
+            if (_location == null) return null;
+            if (_deviceHandle == IntPtr.Zero)
+                _deviceHandle = Hidpp.Open(_location.InterfacePath);
+            if (_deviceHandle == IntPtr.Zero) return null;
+            return Hidpp.ReadVoltageRaw(_deviceHandle, _location);
+        }
+    }
+
     private void EnsureLocation()
     {
         // Сначала пробуем запомненное положение.
@@ -180,7 +204,7 @@ internal sealed class TrayApp : ApplicationContext
             IntPtr h = Hidpp.Open(loc.InterfacePath);
             if (h != IntPtr.Zero)
             {
-                var ok = Hidpp.ReadVerified(h, loc);
+                var ok = Hidpp.ReadVerified(h, loc, calib: _config.CalibPoints);
                 Hidpp.Close(h);
                 if (ok != null)
                 {
@@ -222,6 +246,10 @@ internal sealed class TrayApp : ApplicationContext
 
     private void SetUiState(bool connected, int? percent, bool charging)
     {
+        _uiConnected = connected;
+        _uiCharging = charging;
+        _uiPercent = percent;
+
         void Apply()
         {
             try
@@ -231,16 +259,16 @@ internal sealed class TrayApp : ApplicationContext
                 old?.Dispose();
 
                 string tip;
-                if (!connected) tip = $"{_deviceName} — нет связи";
-                else if (charging) tip = $"{_deviceName}: на зарядке" + (percent != null ? $" (последний точный уровень {percent}%)" : "");
-                else if (percent == null) tip = $"{_deviceName} — заряд неизвестен";
-                else tip = $"{_deviceName}: {percent}%";
+                if (!connected) tip = Loc.TipNoConn(_deviceName);
+                else if (charging) tip = percent != null ? Loc.TipChargingWithLevel(_deviceName, percent.Value) : Loc.TipCharging(_deviceName);
+                else if (percent == null) tip = Loc.TipUnknown(_deviceName);
+                else tip = Loc.TipNormal(_deviceName, percent.Value);
                 _tray.Text = tip;
 
-                _levelItem.Text = !connected ? "Устройство не найдено"
-                    : charging ? (percent != null ? $"Заряд: {percent}% (на зарядке)" : "Заряд неизвестен (на зарядке)")
-                    : percent != null ? $"Заряд: {percent}%"
-                    : "Заряд: …";
+                _levelItem.Text = !connected ? Loc.DeviceNotFound
+                    : charging ? (percent != null ? Loc.ChargeLevelCharging(percent.Value) : Loc.ChargeUnknownCharging)
+                    : percent != null ? Loc.ChargeLevel(percent.Value)
+                    : Loc.ChargeDots;
             }
             catch { /* приложение закрывается */ }
         }
@@ -260,9 +288,8 @@ internal sealed class TrayApp : ApplicationContext
             if (!_notifiedLow)
             {
                 _notifiedLow = true;
-                _tray.ShowBalloonTip(10000, "Низкий заряд мыши",
-                    $"{_deviceName}: заряд {percent}% (меньше {_config.ThresholdPercent}%)." +
-                    " Поставьте мышь на зарядку или замените батарейку.",
+                _tray.ShowBalloonTip(10000, Loc.LowTitle,
+                    Loc.LowBody(_deviceName, percent, _config.ThresholdPercent),
                     ToolTipIcon.Warning);
                 Log($"Показано уведомление о низком заряде: {percent}%");
             }
@@ -275,11 +302,20 @@ internal sealed class TrayApp : ApplicationContext
 
     private void OpenSettings()
     {
-        using var form = new SettingsForm(_config);
+        using var form = new SettingsForm(_config, ReadVoltageNow);
         form.TestNotificationRequested += () =>
-            _tray.ShowBalloonTip(5000, "LogiBattery",
-                "Так выглядит уведомление о низком заряде.", ToolTipIcon.Info);
+            _tray.ShowBalloonTip(5000, "LogiBattery", Loc.TestNotifyBody, ToolTipIcon.Info);
+        form.LanguageChanged += OnLanguageChanged;
         form.ShowDialog();
+    }
+
+    /// <summary>Язык сохранён в новом — обновить меню и подсказки трея.</summary>
+    private void OnLanguageChanged()
+    {
+        _refreshItem.Text = Loc.MenuRefresh;
+        _settingsItem.Text = Loc.MenuSettings;
+        _exitItem.Text = Loc.MenuExit;
+        SetUiState(_uiConnected, _uiPercent, _uiCharging);
     }
 
     private void CloseDevice()

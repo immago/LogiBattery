@@ -41,6 +41,16 @@ internal sealed class CachedDevice
     };
 }
 
+/// <summary>Одна точка калибровки «напряжение → заряд»: пользователь сверил
+/// измеренное напряжение с реальным процентом (например, по данным G HUB).</summary>
+internal sealed class CalibPoint
+{
+    public int Millivolts { get; set; }
+    public int Percent { get; set; }
+
+    public override string ToString() => Loc.PointText(Millivolts, Percent);
+}
+
 /// <summary>Настройки и состояние приложения. Хранятся в %APPDATA%\LogiBattery\config.json.</summary>
 internal sealed class AppConfig
 {
@@ -49,9 +59,16 @@ internal sealed class AppConfig
     public int PollIntervalSeconds { get; set; } = 60;
     public CachedDevice? Device { get; set; }
 
+    /// <summary>Язык интерфейса: "ru" (по умолчанию) или "en".</summary>
+    public string Language { get; set; } = "ru";
+
     /// <summary>Последний точный уровень заряда, прочитанный вне зарядки
     /// (во время зарядки напряжение батареи недостоверно — см. README).</summary>
     public int? LastKnownPercent { get; set; }
+
+    /// <summary>Точки калибровки кривой «напряжение → проценты». Если список пуст,
+    /// используется встроенная кривая; иначе кривая строится по этим точкам.</summary>
+    public List<CalibPoint> CalibPoints { get; set; } = new();
 
     [JsonIgnore]
     public static string Dir =>

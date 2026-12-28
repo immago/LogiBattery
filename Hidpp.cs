@@ -405,8 +405,10 @@ internal static class Hidpp
         return null;
     }
 
-    /// <summary>Полное чтение с двойной проверкой (два подряд совпадающих значения).</summary>
-    public static (int percent, BatteryKind kind, bool charging)? ReadVerified(IntPtr h, DeviceLocation loc, Action<string>? log = null)
+    /// <summary>Полное чтение с двойной проверкой (два подряд совпадающих значения).
+    /// calib — пользовательские точки калибровки кривой (null/пусто = встроенная кривая).</summary>
+    public static (int percent, BatteryKind kind, bool charging)? ReadVerified(
+        IntPtr h, DeviceLocation loc, Action<string>? log = null, IReadOnlyList<CalibPoint>? calib = null)
     {
         var a = ReadOnce(h, loc, log);
         if (a == null) return null;
@@ -422,15 +424,62 @@ internal static class Hidpp
         else
         {
             if (Math.Abs(a.Value.raw - b.Value.raw) > 100) return null;
-            return (VoltageToPercent(a.Value.raw), BatteryKind.Voltage, a.Value.charging);
+            return (VoltageToPercent(a.Value.raw, calib), BatteryKind.Voltage, a.Value.charging);
         }
     }
 
+    /// <summary>Сырое напряжение батареи в милливольтах (для окна калибровки).</summary>
+    public static int? ReadVoltageRaw(IntPtr h, DeviceLocation loc)
+    {
+        var r = ReadOnce(h, loc, null);
+        if (r == null || r.Value.kind != BatteryKind.Voltage) return null;
+        return r.Value.raw;
+    }
+
     /// <summary>
-    /// Кривая «напряжение → проценты», откалиброванная по опорным показаниям устройства
-    /// (сверка с Logitech G HUB): 4017 мВ ↔ 66 %. Кусями-линейная, монотонная.
+    /// Кривая «напряжение → проценты». Если заданы пользовательские точки калибровки —
+    /// кривая строится по ним (кусочно-линейная интерполяция, за границами — экстраполяция
+    /// по соседнему участку с ограничением 0–100). Иначе — встроенная кривая.
     /// </summary>
-    public static int VoltageToPercent(int mv)
+    public static int VoltageToPercent(int mv, IReadOnlyList<CalibPoint>? calib = null)
+    {
+        if (calib is { Count: > 0 })
+        {
+            var pts = new List<CalibPoint>();
+            foreach (var p in calib
+                         .Where(p => p.Millivolts >= 0 && p.Percent >= 0 && p.Percent <= 100)
+                         .OrderBy(p => p.Millivolts))
+            {
+                if (pts.Count > 0 && pts[^1].Millivolts == p.Millivolts) pts[^1] = p; // одна точка на напряжение
+                else pts.Add(p);
+            }
+
+            if (pts.Count == 1) return pts[0].Percent;
+            if (pts.Count > 1)
+            {
+                if (mv <= pts[0].Millivolts)
+                {
+                    double slope = (pts[1].Percent - pts[0].Percent) / (double)(pts[1].Millivolts - pts[0].Millivolts);
+                    return Clamp((int)Math.Round(pts[0].Percent + (mv - pts[0].Millivolts) * slope), 0, pts[0].Percent);
+                }
+                for (int i = 0; i + 1 < pts.Count; i++)
+                {
+                    if (mv < pts[i + 1].Millivolts)
+                        return Clamp(pts[i].Percent + (mv - pts[i].Millivolts) *
+                                     (pts[i + 1].Percent - pts[i].Percent) /
+                                     (pts[i + 1].Millivolts - pts[i].Millivolts), 0, 100);
+                }
+                int lastM = pts[^1].Millivolts, lastP = pts[^1].Percent;
+                double slope2 = (lastP - pts[^2].Percent) / (double)(lastM - pts[^2].Millivolts);
+                return Clamp((int)Math.Round(lastP + (mv - lastM) * slope2), lastP, 100);
+            }
+        }
+        return DefaultVoltageToPercent(mv);
+    }
+
+    /// <summary>Встроенная кривая, откалиброванная по опорным показаниям устройства
+    /// (сверка с Logitech G HUB): 4017 мВ ↔ 66 %. Монотонная, кусочно-линейная.</summary>
+    private static int DefaultVoltageToPercent(int mv)
     {
         static int Lerp(int mv, int m0, int p0, int m1, int p1) =>
             p0 + (mv - m0) * (p1 - p0) / (m1 - m0);

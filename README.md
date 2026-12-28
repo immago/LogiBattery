@@ -1,82 +1,92 @@
 # LogiBattery
 
-Небольшое приложение для Windows, которое мониторит заряд аккумулятора игровой мыши
-через приёмник Logitech LIGHTSPEED и показывает его в виде батарейки в системном трее.
-По щелчку на значок открывается меню с процентом заряда и настройками.
+A small Windows app that monitors the battery of a gaming mouse through a Logitech
+LIGHTSPEED receiver and shows it as a battery icon in the system tray. Clicking the
+icon opens a menu with the current charge and the settings.
 
-> **Примечание.** Приложение протестировано **только на одной модели** —
-> **Logitech G703 LIGHTSPEED** с приёмником LIGHTSPEED (`USB\VID_046D&PID_C539`),
-> на Windows 11 и .NET 10. Код ищет батарею по нескольким HID++-фичам и каналам
-> приёмника, поэтому с другими мышами Logitech по LIGHTSPEED оно, вероятно, тоже
-> будет работать, но это **не проверялось** и не гарантируется.
+🇷🇺 Русская версия: [README-ru.md](README-ru.md)
 
-## Возможности
+> **Note.** The app was tested **on a single model only** —
+> **Logitech G703 LIGHTSPEED** with the LIGHTSPEED receiver (`USB\VID_046D&PID_C539`),
+> on Windows 11 and .NET 10. The code looks for the battery across several HID++
+> features and receiver channels, so it will probably work with other Logitech
+> LIGHTSPEED mice as well, but this has **not been verified** and is not guaranteed.
 
-- Значок батарейки в трее: цвет зависит от заряда (зелёный > 40 %, жёлтый ≤ 40 %,
-  красный ≤ 15 %, серый — нет связи с устройством).
-- Левый или правый щелчок по значку открывает меню: текущий заряд, «Обновить»,
-  «Настройки…», «Выход».
-- Настройки:
-  - запуск при старте системы (пишется в ключ автозагрузки текущего пользователя —
-    права администратора не нужны);
-  - уведомление в трее при заряде ниже порога (по умолчанию 15 %), порог настраивается;
-  - интервал опроса заряда (5–3600 секунд, по умолчанию 60);
-  - кнопка «Проверить уведомление» для проверки всплывающего уведомления.
-- Если мышь не найдена или уснула, программа повторяет попытку каждые 10 секунд
-  и подхватывает заряд сразу после пробуждения мыши.
-- **Во время зарядки** напряжение батареи недостоверно (устройство отдаёт напряжение
-  зарядки ~4.2 В, из-за чего процент всегда выглядел бы как 100 %). Программа ловит
-  флаг зарядки и показывает последний точный уровень, прочитанный вне зарядки,
-  со значком-молнией и пометкой «на зарядке». После отключения зарядки уровень
-  снова становится точным и запоминается.
-- Найденное положение устройства запоминается в конфиге — при следующем запуске
-  опрос начинается сразу, без полного перебора.
+## Features
 
-## Требования
+- Tray battery icon: colour depends on the charge (green > 40 %, yellow ≤ 40 %,
+  red ≤ 15 %, gray — no connection to the device).
+- A left or right click on the icon opens the menu: current charge, «Refresh»,
+  «Settings…», «Exit».
+- Settings:
+  - run at system startup (written to the current user's autostart key — no
+    administrator rights needed);
+  - tray notification when the charge drops below a threshold (15 % by default),
+    threshold configurable;
+  - polling interval (5–3600 seconds, 60 by default);
+  - «Test notification» button to preview the balloon tip.
+- If the mouse is not found or is asleep, the app retries every 10 seconds and picks
+  the charge up as soon as the mouse wakes.
+- **While charging** the battery voltage is unreliable (the device reports the
+  charger voltage ~4.2 V, so the percent would always look like 100 %). The app
+  catches the charging flag and shows the last accurate level read while not
+  charging, with a bolt icon and a «charging» label. After unplugging, the level
+  becomes accurate again and is remembered.
+- **Calibration window** (Settings… → «Calibration…»): shows the current battery
+  voltage in millivolts, lets you add a «voltage → charge percent» point (e.g.
+  cross-checked against Logitech G HUB) and delete saved points from the list. The
+  voltage-to-percent curve is built from these points; if there are none, a built-in
+  calibrated curve is used.
+- **UI language**: Russian (default) and English. Chosen in the settings («Language»);
+  applied right after saving — the tray menu and all windows switch over.
+- The found device location is remembered in the config — the next launch starts
+  polling immediately, without a full re-scan.
+
+## Requirements
 
 - Windows 10/11 x64.
-- .NET 10 Desktop Runtime (публикация выполняется без self-contained-бандла).
-- Права администратора не нужны.
+- .NET 10 Desktop Runtime (the app is published without a self-contained bundle).
+- No administrator rights needed.
 
-## Сборка
+## Build
 
 ```powershell
 dotnet publish LogiBattery.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o publish
 ```
 
-Готовый файл — `publish\LogiBattery.exe`.
+The resulting file is `publish\LogiBattery.exe`.
 
-## Запуск и ключи
+## Running and flags
 
-- `LogiBattery.exe` — обычный запуск в трей.
-- `LogiBattery.exe --probe` — диагностический перебор устройств: пишет подробный
-  транскрипт HID++-обмена в `%APPDATA%\LogiBattery\probe.log` и показывает итог.
-- `LogiBattery.exe --debug` — дополнительный лог операций в `%APPDATA%\LogiBattery\debug.log`.
+- `LogiBattery.exe` — normal launch into the tray.
+- `LogiBattery.exe --probe` — diagnostic device scan: writes a detailed HID++
+  transcript to `%APPDATA%\LogiBattery\probe.log` and shows a summary.
+- `LogiBattery.exe --debug` — extra operation log in `%APPDATA%\LogiBattery\debug.log`.
 
-Приложение работает в одном экземпляре: повторный запуск показывает сообщение
-и завершается.
+The app runs as a single instance: launching it again shows a message and exits.
 
-## Файлы в `%APPDATA%\LogiBattery`
+## Files in `%APPDATA%\LogiBattery`
 
-| Файл         | Назначение                                             |
-|--------------|-------------------------------------------------------|
-| `config.json`| настройки и запомненное положение устройства          |
-| `probe.log`  | транскрипт зондирования (пишется всегда)              |
-| `debug.log`  | подробный лог, только с ключом `--debug`              |
+| File         | Purpose                                              |
+|--------------|------------------------------------------------------|
+| `config.json`| settings and the remembered device location          |
+| `probe.log`  | probe transcript (always written)                    |
+| `debug.log`  | detailed log, only with the `--debug` flag           |
 
-## Как это работает
+## How it works
 
-Мышь общается с приёмником по протоколу **HID++ 2.0** через длинный HID-отчёт
-(префикс `0x11`, feature set для батареи). Программа:
+The mouse talks to the receiver over the **HID++ 2.0** protocol using long HID
+reports (prefix `0x11`, battery feature set). The app:
 
-1. перечисляет HID-интерфейсы Logitech (`VID_046D`) через SetupAPI;
-2. на подходящих интерфейсах (vendor usage page) перебирает каналы устройства
-   приёмника и проверяет ответ на `GetProtocolVersion`;
-3. определяет поддерживаемую фичу батареи — напряжение (`0x1001`, проценты
-   вычисляются по кривой напряжения) или уровень в процентах (`0x1004`/`0x1000`);
-4. опрашивает заряд в фоне и обновляет значок/уведомления.
+1. enumerates Logitech HID interfaces (`VID_046D`) via SetupAPI;
+2. on suitable interfaces (vendor usage page) walks the receiver's device channels
+   and checks the `GetProtocolVersion` response;
+3. detects the supported battery feature — voltage (`0x1001`, percent computed from
+   a voltage curve) or direct percent (`0x1004`/`0x1000`);
+4. polls the charge in the background and updates the icon/notifications.
 
-## Ограничения
+## Limitations
 
-- Один экземпляр приложения, одно устройство (первое найденное).
-- Заряд читается только через приёмник LIGHTSPEED; Bluetooth-соединение не используется.
+- Single instance of the app, single device (the first one found).
+- The charge is read only through the LIGHTSPEED receiver; the Bluetooth connection
+  is not used.
