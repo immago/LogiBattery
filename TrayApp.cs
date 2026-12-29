@@ -32,6 +32,10 @@ internal sealed class TrayApp : ApplicationContext
     private bool _uiCharging;
     private int? _uiPercent;
 
+    // Монотонный минимум процента внутри текущей сессии зарядки: оценка по живому
+    // напряжению не должна «прыгать» вниз, пока мышь на зарядке.
+    private int _chargingFloor;
+
     public TrayApp(bool debug)
     {
         _debug = debug;
@@ -164,15 +168,23 @@ internal sealed class TrayApp : ApplicationContext
 
         _failCount = 0;
 
-        // Во время зарядки напряжение из 0x1001 — это напряжение зарядки (~4.2 В),
-        // а не батареи, поэтому вычисленный по нему процент недостоверен (всегда 100%).
-        // Ловим флаг зарядки и показываем последний точный уровень, прочитанный вне зарядки.
+        // Во время зарядки устройство отдаёт живое напряжение батареи (оно растёт по
+        // мере заряда). Как и G HUB, считаем процент по этой кривой, вычитая поправку
+        // на падение напряжения под током зарядки (ChargingOffsetMv), и не даём оценке
+        // падать внутри сессии зарядки. Флаг зарядки — косметика: молния и пометка.
         bool charging = result.Value.charging && result.Value.kind == BatteryKind.Voltage;
-        int? display = charging ? _config.LastKnownPercent : result.Value.percent;
-        if (!charging && _config.LastKnownPercent != result.Value.percent)
+        int? display = result.Value.percent;
+        if (charging)
         {
-            _config.LastKnownPercent = result.Value.percent;
-            _config.Save();
+            int offset = Hidpp.ChargingOffset(result.Value.rawMv, _config);
+            int p = Hidpp.VoltageToPercent(result.Value.rawMv - offset, _config.CalibPoints);
+            p = Math.Max(p, _chargingFloor);
+            _chargingFloor = Math.Max(_chargingFloor, p);
+            display = Math.Clamp(p, 0, 100);
+        }
+        else
+        {
+            _chargingFloor = 0;
         }
         _lastPercent = display ?? _lastPercent;
         SetUiState(connected: true, percent: display, charging: charging);

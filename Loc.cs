@@ -27,7 +27,7 @@ internal static class Loc
     public static string TipUnknown(string dev) => T($"{dev} — заряд неизвестен", $"{dev} — charge unknown");
     public static string TipCharging(string dev) => T($"{dev}: на зарядке", $"{dev}: charging");
     public static string TipChargingWithLevel(string dev, int p) =>
-        T($"{dev}: на зарядке (последний точный уровень {p}%)", $"{dev}: charging (last accurate level {p}%)");
+        T($"{dev}: на зарядке (~{p}%)", $"{dev}: charging (~{p}%)");
     public static string LowTitle => T("Низкий заряд мыши", "Low mouse battery");
     public static string LowBody(string dev, int p, int thr) =>
         T($"{dev}: заряд {p}% (меньше {thr}%). Поставьте мышь на зарядку.",

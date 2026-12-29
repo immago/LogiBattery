@@ -27,11 +27,16 @@ icon opens a menu with the current charge and the settings.
   - «Test notification» button to preview the balloon tip.
 - If the mouse is not found or is asleep, the app retries every 10 seconds and picks
   the charge up as soon as the mouse wakes.
-- **While charging** the battery voltage is unreliable (the device reports the
-  charger voltage ~4.2 V, so the percent would always look like 100 %). The app
-  catches the charging flag and shows the last accurate level read while not
-  charging, with a bolt icon and a «charging» label. After unplugging, the level
-  becomes accurate again and is remembered.
+- **While charging** the app shows a live percentage computed from the live battery
+  voltage (the same voltage→percent curve as when not charging), with a correction
+  for the voltage drop under the charging current; the estimate never drops inside a
+  charging session. The correction tapers near full charge: `ChargingOffsetMv`
+  (120 mV by default) below 4100 mV, `ChargingOffsetMinMv` (10 mV by default) above
+  4180 mV — in the constant-voltage phase the charge current falls, so the delta
+  shrinks (measured ~13 mV at full charge). The charging flag adds the bolt icon and
+  a «charging» label. Note: near full charge the firmware may clear the charging
+  flag even while the mouse is on the charger — the percent is then computed from
+  the live voltage as usual.
 - **Calibration window** (Settings… → «Calibration…»): shows the current battery
   voltage in millivolts, lets you add a «voltage → charge percent» point (e.g.
   cross-checked against Logitech G HUB) and delete saved points from the list. The

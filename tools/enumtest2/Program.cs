@@ -40,21 +40,29 @@ byte[] Tx(byte[] payload)
 
 string Hex(byte[] r) => r.Length == 0 ? "(нет ответа)" : string.Join("-", r.Take(8).Select(b => b.ToString("X2")));
 
-var resp = Tx(new byte[] { 0x11, dev, 0x00, 0x1B });
-Console.WriteLine($"GetProtocolVersion: {Hex(resp)}");
-
-for (int f = 0x1000; f <= 0x100F; f++)
+byte[] resp = Array.Empty<byte>();
+for (int attempt = 1; attempt <= 8 && resp.Length == 0; attempt++)
 {
-    var q = Tx(new byte[] { 0x11, dev, 0x00, 0x0B, (byte)(f >> 8), (byte)(f & 0xFF), 0, 0 });
-    if (q.Length == 0) { Console.WriteLine($"0x{f:X4}: нет ответа"); continue; }
-    byte idx = q[4];
-    bool ok = q[0] == 0x11 && q[1] == dev && q[2] == 0x00 && (q[3] & 0xF0) == 0x00;
-    if (!ok || idx == 0) { Console.WriteLine($"0x{f:X4}: не поддерживается ({Hex(q)})"); continue; }
-    Console.WriteLine($"0x{f:X4}: индекс={idx}");
-    var rd = Tx(new byte[] { 0x11, dev, idx, 0x0B, 0, 0 });
-    Console.WriteLine($"    read fn0: {Hex(rd)}");
-    var rd1 = Tx(new byte[] { 0x11, dev, idx, 0x1B, 0, 0 });
-    Console.WriteLine($"    read fn1: {Hex(rd1)}");
+    resp = Tx(new byte[] { 0x11, dev, 0x00, 0x1B });
+    if (resp.Length == 0) Console.WriteLine($"попытка {attempt}: нет ответа (мышь спит?), ждём…");
+}
+Console.WriteLine($"GetProtocolVersion: {Hex(resp)}");
+if (resp.Length == 0) { CloseHandle(h); Console.WriteLine("Мышь не ответила — подвигайте/кликните и повторите."); return; }
+
+// Прямое чтение батареи: найти индекс фичи 0x1001 и прочитать напряжение.
+var fq = Tx(new byte[] { 0x11, dev, 0x00, 0x0B, 0x10, 0x01, 0, 0 });
+byte bidx = fq.Length > 4 ? fq[4] : (byte)0;
+Console.WriteLine($"0x1001 индекс: {bidx}");
+if (bidx != 0)
+{
+    var br = Tx(new byte[] { 0x11, dev, bidx, 0x0B, 0, 0 });
+    if (br.Length >= 7)
+    {
+        int mv = (br[4] << 8) | br[5];
+        bool ch = (br[6] & 0x80) != 0;
+        Console.WriteLine($"Батарея: {mv} мВ, на зарядке: {ch}, полные байты: {Hex(br)}");
+    }
+    else Console.WriteLine($"Батарея: странный ответ {Hex(br)}");
 }
 
 CloseHandle(h);

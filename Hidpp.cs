@@ -407,7 +407,7 @@ internal static class Hidpp
 
     /// <summary>Полное чтение с двойной проверкой (два подряд совпадающих значения).
     /// calib — пользовательские точки калибровки кривой (null/пусто = встроенная кривая).</summary>
-    public static (int percent, BatteryKind kind, bool charging)? ReadVerified(
+    public static (int percent, BatteryKind kind, bool charging, int rawMv)? ReadVerified(
         IntPtr h, DeviceLocation loc, Action<string>? log = null, IReadOnlyList<CalibPoint>? calib = null)
     {
         var a = ReadOnce(h, loc, log);
@@ -419,12 +419,12 @@ internal static class Hidpp
         if (a.Value.kind == BatteryKind.Percent)
         {
             if (Math.Abs(a.Value.raw - b.Value.raw) > 3) return null;
-            return (a.Value.raw, BatteryKind.Percent, a.Value.charging);
+            return (a.Value.raw, BatteryKind.Percent, a.Value.charging, a.Value.raw);
         }
         else
         {
             if (Math.Abs(a.Value.raw - b.Value.raw) > 100) return null;
-            return (VoltageToPercent(a.Value.raw, calib), BatteryKind.Voltage, a.Value.charging);
+            return (VoltageToPercent(a.Value.raw, calib), BatteryKind.Voltage, a.Value.charging, a.Value.raw);
         }
     }
 
@@ -475,6 +475,25 @@ internal static class Hidpp
             }
         }
         return DefaultVoltageToPercent(mv);
+    }
+
+    /// <summary>
+    /// Поправка напряжения под током зарядки. Под током концевое напряжение выше
+    /// напряжения холостого хода на I·R; в фазе Constant Voltage ток падает, и
+    /// поправка стремится к нулю — чем ближе к 100 %, тем меньше дельта (замер:
+    /// на зарядке у полной ~4218 мВ, сразу после отключения ~4205 мВ, дельта ~13 мВ).
+    /// Линейно сходим от cfg.ChargingOffsetMv (ниже <see cref="ChargeTaperStartMv"/>)
+    /// к cfg.ChargingOffsetMinMv (выше <see cref="ChargeTaperEndMv"/>).
+    /// </summary>
+    public const int ChargeTaperStartMv = 4100;
+    public const int ChargeTaperEndMv = 4180;
+
+    public static int ChargingOffset(int mv, AppConfig cfg)
+    {
+        if (mv >= ChargeTaperEndMv) return cfg.ChargingOffsetMinMv;
+        if (mv <= ChargeTaperStartMv) return cfg.ChargingOffsetMv;
+        double t = (double)(mv - ChargeTaperStartMv) / (ChargeTaperEndMv - ChargeTaperStartMv);
+        return (int)Math.Round(cfg.ChargingOffsetMv + t * (cfg.ChargingOffsetMinMv - cfg.ChargingOffsetMv));
     }
 
     /// <summary>Встроенная кривая, откалиброванная по опорным показаниям устройства

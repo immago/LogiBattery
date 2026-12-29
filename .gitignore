@@ -12,6 +12,9 @@ publish/
 # Логи и временные файлы
 *.log
 *.tmp
+/LGHUB
+/LGHUB_extracted
+/tools
 
 # ОС
 Thumbs.db
